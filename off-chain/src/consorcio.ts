@@ -113,6 +113,14 @@ export function consorcioScripts(
   return { code, policyId, address, treasuryUnit: policyId + TREASURY_TOKEN_NAME, settings };
 }
 
+/**
+ * Lovelace locked with a proposal. Every vote grows its datum (and so its
+ * minimum ADA), while the validator keeps the proposal's value fixed during the
+ * vote, so the deposit covers a vote from every owner from the start. It is
+ * released when the proposal is executed or cancelled.
+ */
+export const proposalDeposit = (owners: number): bigint => 2_000_000n + 200_000n * BigInt(owners);
+
 export type Treasury = { utxo: UTxO; lovelace: bigint; state: TreasuryState };
 export type Proposal = { utxo: UTxO; tokenName: string; state: ProposalState };
 
@@ -177,8 +185,12 @@ export type ConsorcioInput = {
   deployment: ConsorcioDeployment;
 };
 
-/** How long the time-bound transactions stay valid. */
-const TX_TTL_MS = 10 * 60_000;
+/**
+ * How long the time-bound transactions stay valid. The upper bound must stay
+ * inside the node's time-conversion horizon, which is short on a local devnet
+ * (a longer window fails there with PastHorizon); 3 minutes is safe everywhere.
+ */
+export const TX_TTL_MS = 180_000;
 
 /**
  * Build the transaction that creates the building's treasury: spend a wallet
@@ -292,11 +304,13 @@ export class Consorcio extends ConsorcioReader {
     invoiceHash = "",
   ): Promise<BuiltTx> {
     if (lovelace <= 0n) throw new Error("The amount must be positive");
-    const [t, { current: rules }, now] = await Promise.all([
+    const [t, { current: rules }, now, signer] = await Promise.all([
       this.treasury(),
       this.rules(),
       chainTime(this.provider),
+      this.signerKeyHash(),
     ]);
+    if (signer !== rules.admin) throw new Error("Only the admin can pay expenses alone");
     if (rules.paused) throw new Error("The building is paused");
     const next = nextTreasuryState(t.state, rules, now, lovelace);
     // The whole validity range must lie inside one budget period.
@@ -361,7 +375,10 @@ export class Consorcio extends ConsorcioReader {
         }),
         output({
           address: this.scripts.address,
-          value: { [this.scripts.policyId + tokenName]: 1n },
+          value: {
+            lovelace: proposalDeposit(rules.owners.length),
+            [this.scripts.policyId + tokenName]: 1n,
+          },
           datum: { type: "inline", data: proposalData(state) },
           label: "proposal",
         }),

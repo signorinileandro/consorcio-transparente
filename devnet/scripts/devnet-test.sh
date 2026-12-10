@@ -108,6 +108,11 @@ trap teardown EXIT
 trap 'teardown 130' INT
 trap 'teardown 143' TERM
 
+# Official Node.js Docker images export NODE_VERSION (e.g. 22.24.0), which
+# Yaci's Spring config reads as its `node.version` property (the cardano-node
+# release to download), so the download 404s. Drop it for the devnet.
+unset NODE_VERSION
+
 echo "Starting ephemeral Yaci devnet (logs: $LOG) ..."
 # Start the devnet in its own process group (its PGID is its PID), so
 # stop_devnet can stop all of it at once. `setsid` does this on Linux; job

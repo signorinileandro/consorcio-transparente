@@ -125,3 +125,6 @@ part of the protocol and cannot be spent through it.
 - Weights are read at execution time: a Settings change applied during a vote changes the count.
   The Settings delay should be longer than `voting_ms`.
 - Amounts are in lovelace; stablecoin budgeting is future work.
+- A proposal locks a deposit (2 ADA + 0.2 ADA per owner) so every owner can vote without the
+  output falling under its minimum ADA (`CastVote` keeps the value fixed). Whoever executes or
+  cancels the proposal receives that deposit back as change.

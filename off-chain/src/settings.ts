@@ -38,6 +38,13 @@ import { decodeSettingsDatum, type Rules, rulesData } from "./codec.js";
 /** Reads chain state and submits. Give the wallet the same provider object. */
 export type ChainClient = IFetcher & ISubmitter;
 
+/**
+ * Lovelace locked with the Settings UTxO. The rules datum grows with the
+ * owners list, and a pending change holds a second copy, so the library's
+ * default minimum is not enough: 10 ADA covers about 20 owners.
+ */
+export const SETTINGS_LOVELACE = 10_000_000n;
+
 /** How long a propose transaction stays valid; apply waits for it to end. */
 export const PROPOSE_TTL_MS = 180_000;
 
@@ -132,6 +139,7 @@ export async function launchSettings(
     datum: { current: rulesData(input.rules), next: null, nextApply: null },
     applyAuth: { kind: "key", hash: authKeyHash },
     networkId: networkIdOf(input.network),
+    minUtxoLovelace: SETTINGS_LOVELACE,
   });
   const built = await builder.build(parts, { payer: input.wallet });
   return { built, deployment };

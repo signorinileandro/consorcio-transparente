@@ -80,7 +80,14 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 90):
     );
     const submit = async (built: BuiltTx) => {
       await built.sign();
-      await built.submit();
+      try {
+        await built.submit();
+      } catch (e) {
+        // Surface the ledger's own reason, not only the builder's summary.
+        const err = e as { cause?: unknown; details?: unknown };
+        console.error("submit failed:", JSON.stringify({ details: err.details, cause: String(err.cause) }, null, 2));
+        throw e;
+      }
       await waitForTx(provider, built.txHash);
       return built.txHash;
     };
@@ -138,7 +145,7 @@ async function poll<T>(fn: () => Promise<T>, ok: (v: T) => boolean, tries = 90):
     );
     await expect(
       as(owner1).adminSpend(provider_.address, 10n * ADA, "Intento de un vecino"),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Only the admin/);
 
     // 4. A large expense: an owner proposes, the owners vote.
     const proposed = await as(owner2).propose({
