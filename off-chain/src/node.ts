@@ -5,6 +5,7 @@ import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
+  KoiosProvider,
   MeshWallet,
   type NetworkInput,
   YaciProvider,
@@ -29,12 +30,15 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set          → a local devnet (Yaci DevKit), no key needed.
 //   • BLOCKFROST_PROJECT_ID    → Blockfrost for CARDANO_NETWORK.
 //   • DEMETER_API_KEY          → Demeter's Blockfrost-compatible API.
-export type ChainProvider = BlockfrostProvider | YaciProvider;
+//   • otherwise                → Koios, with KOIOS_API_KEY if given (its public
+//                                tier works without a key, rate-limited).
+export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; projectId: string }
-  | { kind: "blockfrost-url"; url: string };
+  | { kind: "blockfrost-url"; url: string }
+  | { kind: "koios"; network: Network; token?: string };
 
 export type Env = {
   network: Network;
@@ -45,12 +49,20 @@ export type Env = {
 
 export type EnvResult = { ok: true; env: Env } | { ok: false; missing: string[] };
 
-export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult {
+/**
+ * Load configuration. `wallet` picks a named local wallet: its seed phrase is
+ * `MNEMONIC_<NAME>` (e.g. `MNEMONIC_VECINO1`); without it, `MNEMONIC` (the admin).
+ */
+export function loadEnv(
+  envFiles = ["../.env", ".env.local", ".env"],
+  wallet?: string,
+): EnvResult {
   for (const path of envFiles) {
     if (existsSync(path)) loadDotenv({ path, override: false });
   }
   const network = (process.env.CARDANO_NETWORK ?? "preprod") as Network;
-  const mnemonicRaw = process.env.MNEMONIC ?? "";
+  const mnemonicRaw =
+    (wallet ? process.env[`MNEMONIC_${wallet.toUpperCase()}`] : process.env.MNEMONIC) ?? "";
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
   const blockfrost = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
   const demeter = (process.env.DEMETER_API_KEY ?? "").trim();
@@ -64,11 +76,13 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else if (blockfrost) {
     provider = { kind: "blockfrost", projectId: blockfrost };
-  } else {
-    if (!demeter) missing.push("BLOCKFROST_PROJECT_ID (or DEMETER_API_KEY, or a devnet)");
+  } else if (demeter) {
     provider = { kind: "blockfrost-url", url: demeterUrl(network, demeter) };
+  } else {
+    const token = (process.env.KOIOS_API_KEY ?? "").trim();
+    provider = { kind: "koios", network, token: token || undefined };
   }
-  if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
+  if (!mnemonicRaw.trim()) missing.push(wallet ? `MNEMONIC_${wallet.toUpperCase()}` : "MNEMONIC");
   if (missing.length > 0) return { ok: false, missing };
 
   return {
@@ -89,6 +103,13 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       : new YaciProvider(config.url);
   }
   if (config.kind === "blockfrost") return new BlockfrostProvider(config.projectId);
+  if (config.kind === "koios") {
+    // The network form sends no auth header without a token (the URL form
+    // would send "Bearer undefined", which Koios rejects).
+    return config.token
+      ? new KoiosProvider(config.network as "preprod", config.token)
+      : new (KoiosProvider as unknown as new (n: string) => KoiosProvider)(config.network);
+  }
   return new BlockfrostProvider(config.url);
 }
 

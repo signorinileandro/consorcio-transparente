@@ -48,10 +48,22 @@ export const SETTINGS_LOVELACE = 10_000_000n;
 /** How long a propose transaction stays valid; apply waits for it to end. */
 export const PROPOSE_TTL_MS = 180_000;
 
-/** The chain's "now": the latest block's time (POSIX ms). */
+/**
+ * The chain's "now": the latest block's time (POSIX ms). Validity ranges built
+ * from it never start ahead of the slot the node checks them against. Works
+ * with Blockfrost-compatible APIs (Blockfrost, Demeter, Yaci) and with Koios.
+ */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  return Number(block.time) * 1000;
+  try {
+    const block = await fetcher.get("blocks/latest");
+    if (block?.time !== undefined) return Number(block.time) * 1000;
+  } catch {
+    // Not a Blockfrost-compatible API: try Koios.
+  }
+  const tip = await fetcher.get("tip");
+  const latest = Array.isArray(tip) ? tip[0] : tip;
+  if (latest?.block_time === undefined) throw new Error("Could not read the chain tip");
+  return Number(latest.block_time) * 1000;
 }
 
 /** Everything needed to re-derive a Settings instance. Public chain data. */

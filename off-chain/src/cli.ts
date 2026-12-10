@@ -1,8 +1,8 @@
 // Command line for operating a building: npx tsx src/cli.ts <command> ...
 // Reads the network and provider from ../.env and .env.local (see .env.example).
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
-import type { BuiltTx } from "@meshsdk/core";
+import { type BuiltTx, MeshWallet, output, TxBuilder } from "@meshsdk/core";
 
 import { tally, remainingBudget, type Rules } from "./codec.js";
 import { Consorcio, createTreasury, type Proposal } from "./consorcio.js";
@@ -19,8 +19,11 @@ import {
 } from "./node.js";
 import { BuildingRules, chainTime, launchSettings, paymentKeyHash } from "./settings.js";
 
-const USAGE = `Usage: npx tsx src/cli.ts <command>
+const USAGE = `Usage: npx tsx src/cli.ts [--as <wallet>] <command>
+  --as <wallet>                        act with the local wallet MNEMONIC_<WALLET> (default: MNEMONIC, the admin)
+  wallet-new <name>                    create a local test wallet, saved in .env.local
   address                              the wallet's address and key hash (fund it first)
+  send <address> <ada>                 send test ADA (e.g. to fund another local wallet)
   init <building.json>                 create a building (Settings + treasury); you are the admin
   status                               rules, treasury, admin budget and proposals
   deposit <ada>                        pay expensas into the treasury
@@ -45,10 +48,33 @@ type BuildingFile = {
 };
 
 async function main() {
-  const [command, ...args] = process.argv.slice(2);
+  let argv = process.argv.slice(2);
+  let as: string | undefined;
+  if (argv[0] === "--as") {
+    as = argv[1];
+    argv = argv.slice(2);
+  }
+  const [command, ...args] = argv;
   if (!command || command === "help") return console.log(USAGE);
 
-  const loaded = loadEnv();
+  if (command === "wallet-new") {
+    const name = (args[0] ?? "").toUpperCase();
+    if (!/^[A-Z0-9_]+$/.test(name)) throw new Error("Give the wallet a name, e.g. vecino1");
+    const key = `MNEMONIC_${name}`;
+    if (existsSync(".env.local") && readFileSync(".env.local", "utf-8").includes(`${key}=`)) {
+      throw new Error(`${key} already exists in .env.local`);
+    }
+    const brewed = MeshWallet.brew();
+    const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
+    appendFileSync(".env.local", `${key}=${words.join(" ")}\n`);
+    const w = new MeshWallet({ networkId: 0, key: { type: "mnemonic", words } });
+    await w.init();
+    const address = await w.getChangeAddress();
+    console.log(`wallet ${args[0]} saved to .env.local\naddress:  ${address}\nkey hash: ${paymentKeyHash(address)}`);
+    return;
+  }
+
+  const loaded = loadEnv(undefined, as);
   if (!loaded.ok) throw new Error(`Missing configuration: ${loaded.missing.join(", ")}`);
   const env = loaded.env;
   const provider = createProvider(env.provider);
@@ -66,7 +92,21 @@ async function main() {
   };
 
   if (command === "address") {
-    console.log(`address:  ${me}\nkey hash: ${paymentKeyHash(me)}`);
+    const utxos = await provider.fetchAddressUTxOs(me);
+    const total = utxos.reduce(
+      (acc, u) => acc + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"),
+      0n,
+    );
+    console.log(`address:  ${me}\nkey hash: ${paymentKeyHash(me)}\nbalance:  ${fmt(total)}`);
+    return;
+  }
+
+  if (command === "send") {
+    const builder = new TxBuilder({ network, provider });
+    const built = await builder.build([output({ address: args[0]!, value: { lovelace: ada(args[1]!) } })], {
+      payer: wallet,
+    });
+    await submit(built, "send");
     return;
   }
 
