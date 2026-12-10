@@ -1,7 +1,7 @@
 {
   "name": "consorcio-transparente-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for consorcio-transparente — importable as a library",
+  "description": "Off-chain bindings for Consorcio Transparente: the building treasury, proposals and votes, with rules in a ContractsLibrary Settings UTxO",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -36,6 +36,7 @@
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",
     "@meshsdk/core": "2.0.1",
+    "@noble/hashes": "1.8.2",
     "dotenv": "^16.4.0"
   },
   "devDependencies": {
