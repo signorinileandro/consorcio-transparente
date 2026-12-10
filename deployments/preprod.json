@@ -1,0 +1,14 @@
+{
+  "settings": {
+    "seedUtxo": {
+      "txHash": "2a4cec267cf2596165b8040d10b37d42c714213a7cde5b2705e9ac3d2abb2bab",
+      "outputIndex": 0
+    },
+    "authKeyHash": "77fa7ce6068b62a1219c6d7cbf84c48deb9e75ab83bf43b51a33c9d7",
+    "applyDelay": 900000
+  },
+  "treasurySeed": {
+    "txHash": "41a801cfd8bb9db5e8d07de9c74d4fce000899983a756cf0e5bbd3888a07e727",
+    "outputIndex": 1
+  }
+}

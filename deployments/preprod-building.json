@@ -1,0 +1,13 @@
+{
+  "owners": [
+    { "address": "addr_test1qrl8t4etvw37xytfydkmwxjzesvqhtdrrlz5cluyvrdhm5ffl83n7576nl4npawudxqy6c8fp6krkfyzdxktm85v7yps0w5hy5", "weight": 40 },
+    { "address": "addr_test1qpcxvfnpvnquzhr9798466femkdmwraksgkx0lp67ydhc7zt8nauwcmtgc96vqez536xm25nswc9ah5cg6zerjpkwxfqcjm99g", "weight": 35 },
+    { "address": "addr_test1qpme9z7rjf3jvta9eqxkevseskhl9nzscv7rtv09qd83xsyxu6s67l2nmr6knqu70kujzxh4fjrma5qxy2xzckftsukq6wku3r", "weight": 25 }
+  ],
+  "adminLimitAda": 100,
+  "periodDays": 30,
+  "votingMinutes": 10,
+  "quorumPercent": 50,
+  "rulesDelayMinutes": 15,
+  "initialAda": 50
+}
