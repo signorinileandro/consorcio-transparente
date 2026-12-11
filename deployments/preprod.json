@@ -1,14 +1,14 @@
 {
   "settings": {
     "seedUtxo": {
-      "txHash": "2a4cec267cf2596165b8040d10b37d42c714213a7cde5b2705e9ac3d2abb2bab",
-      "outputIndex": 0
+      "txHash": "86046273ca579b7caf3bed074cc8d9ffc58ab10f3d3c08205f135b2a98c6d8fb",
+      "outputIndex": 1
     },
     "authKeyHash": "77fa7ce6068b62a1219c6d7cbf84c48deb9e75ab83bf43b51a33c9d7",
     "applyDelay": 900000
   },
   "treasurySeed": {
-    "txHash": "41a801cfd8bb9db5e8d07de9c74d4fce000899983a756cf0e5bbd3888a07e727",
-    "outputIndex": 1
+    "txHash": "468fb48a64927c6129662264756f5cc9dc2424eb08d83068522c3950e8a78767",
+    "outputIndex": 0
   }
 }

@@ -58,7 +58,7 @@ flowchart LR
 
     anyone -- "Deposit" --> treasury
     owners -- "CreateProposal / Vote" --> proposal
-    admin -- "CreateProposal / Cancel" --> proposal
+    admin -- "CreateProposal /<br/>Cancel (only if rejected)" --> proposal
     treasury -- "AdminSpend: signed by the admin,<br/>within the period's budget" --> provider
     treasury -- "PayProposal + Execute: after the vote,<br/>with quorum and majority" --> provider
     proposal -. "approved, token burned" .-> provider
@@ -78,7 +78,9 @@ its own script address.
   minted it), the recipient, amount, title, an optional document hash, the deadline and the votes
   so far. An owner votes once, signed with their own key, before the deadline. After the
   deadline anyone can execute an approved proposal: the treasury pays exactly the amount to the
-  recipient and the token is burned, so it can never pay twice.
+  recipient and the token is burned, so it can never pay twice. The recipient must be a wallet
+  (a key address, not a script), so no script output can pass for the payment. The administrator
+  has no veto: they can only withdraw a proposal after its vote closed without approval.
 - **Rules.** Administrator, owners and their weights, budget limit and period, minimum vote
   length, quorum and the pause flag live in a ContractsLibrary **Settings** UTxO, read as a
   reference input by every transaction that moves the treasury or a proposal.
@@ -110,9 +112,9 @@ voting yes; rule changes wait 15 minutes.
 
 | | |
 |---|---|
-| Consorcio script hash = policy ID (treasury NFT and proposal tokens) | `b7d2197bfe45e3cab429b8f7d88a53b65e77c702ef24da4cc6ddbb19` |
-| Treasury script address | [`addr_test1wzmayxtmlez78j459xu00ky22wm9ua78qthjfkjvcmwmkxghdzq7y`](https://preprod.cardanoscan.io/address/addr_test1wzmayxtmlez78j459xu00ky22wm9ua78qthjfkjvcmwmkxghdzq7y) |
-| Settings policy ID (ContractsLibrary) | `e5e5654a7cff38a807aa980fc668531bedf63177fbcb702ce7a353ce` |
+| Consorcio script hash = policy ID (treasury NFT and proposal tokens) | `2d288cfda31b341f28d1c3a28371085b0c1d2738541bfe9234bfe309` |
+| Treasury script address | [`addr_test1wqkj3r8a5vdng8eg68p69qm3ppdsc8f88p2phl5jxjl7xzgwvn7cx`](https://preprod.cardanoscan.io/address/addr_test1wqkj3r8a5vdng8eg68p69qm3ppdsc8f88p2phl5jxjl7xzgwvn7cx) |
+| Settings policy ID (ContractsLibrary) | `4d1b5b394d004d8b6fb7f86062e135cfed20f1cf226af7833b69693b` |
 | Deployment parameters (seeds, Settings authority, apply delay) | [`deployments/preprod.json`](deployments/preprod.json) |
 | Building definition used to create it | [`deployments/preprod-building.json`](deployments/preprod-building.json) |
 
@@ -122,7 +124,7 @@ withdrawn proposals, and the same actions from the web page through a CIP-30 wal
 
 ## Security
 
-The validator is tested against attacks, not only the happy path. **54 on-chain tests** in
+The validator is tested against attacks, not only the happy path. **60 on-chain tests** in
 [`consorcio.ak`](on-chain/validators/consorcio.ak), among them:
 
 - **budget:** spending over the limit, in one payment or over several in the same period;
@@ -132,13 +134,17 @@ The validator is tested against attacks, not only the happy path. **54 on-chain 
   deadline, changing the amount or erasing earlier votes while voting;
 - **payments:** executing before the deadline, without quorum, or when *no* outweighs *yes*;
   underpaying the recipient; releasing more than approved; not burning the token; paying a
-  cancelled proposal; paying two proposals with one output in the same transaction;
+  cancelled proposal; paying two proposals with one output in the same transaction; a proposal
+  that pays a script (such as the treasury itself, whose own output would pass for the payment);
+- **withdrawals:** an owner withdrawing; the administrator withdrawing an approved proposal (a
+  veto) or one whose vote is still open;
 - **treasury:** stealing or burning the NFT, moving the treasury to another address, a deposit
   that takes money out or resets the budget, a forged proposal token.
 
 Invariants (from the [spec](spec/consorcio.md)): money leaves only through a bounded
 administrator expense or an approved proposal; a proposal pays at most once; one owner, one vote;
-nothing leaves while paused; rule changes are public and delayed.
+the administrator cannot veto an approved proposal; nothing leaves while paused; rule changes are
+public and delayed.
 
 Off-chain, 19 unit tests cover the datum encoding, the budget and vote arithmetic and the reading
 of the building's history, and an end-to-end test
@@ -154,6 +160,10 @@ it, and the pause.
 - Vote weights are read when a proposal is executed, so a rule change applied during a vote
   changes the count. The apply delay should be longer than the vote.
 - Amounts are in ADA. Budgeting in a dollar stablecoin is future work.
+- Proposals pay wallets only. Paying a provider's script (a multisig, say) safely needs a payment
+  output tagged with the proposal; future work.
+- The emergency pause also stops approved payments. Pausing is a public rule change that waits
+  the apply delay, so owners see it coming.
 - A proposal locks a small deposit (2 ADA + 0.2 ADA per owner) so that every owner can vote. It
   is released when the proposal is executed or withdrawn, to whoever submits that transaction.
 - Neither this code nor the pre-release ContractsLibrary has been audited.
@@ -221,7 +231,7 @@ yours.
 ## Repository layout
 
 ```
-on-chain/      Aiken validator (consorcio.ak) and its 54 tests; builds blueprint/plutus.json
+on-chain/      Aiken validator (consorcio.ak) and its 60 tests; builds blueprint/plutus.json
 off-chain/     TypeScript library (MeshJS): datums, every transaction, Settings, history, CLI
 frontend/      the building's page (Vite + TypeScript) and its Cloudflare Pages proxy
 devnet/        Yaci DevKit: local devnet for the end-to-end test
