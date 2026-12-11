@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { config as loadDotenv } from "dotenv";
+import { parse as parseDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
@@ -55,11 +55,18 @@ export type EnvResult = { ok: true; env: Env } | { ok: false; missing: string[] 
  * `MNEMONIC_<NAME>` (e.g. `MNEMONIC_VECINO1`); without it, `MNEMONIC` (the admin).
  */
 export function loadEnv(
-  envFiles = ["../.env", ".env.local", ".env"],
+  // The first file to set a variable wins: this component's own .env.local,
+  // then the project's .env.local (see ../.env.example), then the shared .env.
+  envFiles = [".env.local", "../.env.local", "../.env", ".env"],
   wallet?: string,
 ): EnvResult {
   for (const path of envFiles) {
-    if (existsSync(path)) loadDotenv({ path, override: false });
+    if (!existsSync(path)) continue;
+    // An empty value (a key left blank from an example file) never hides one
+    // set in a later file.
+    for (const [key, value] of Object.entries(parseDotenv(readFileSync(path)))) {
+      if (!process.env[key] && value) process.env[key] = value;
+    }
   }
   const network = (process.env.CARDANO_NETWORK ?? "preprod") as Network;
   const mnemonicRaw =

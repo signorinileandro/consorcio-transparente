@@ -174,8 +174,12 @@ just frontend   # the building's page against preprod at http://localhost:5173
 `just frontend` needs no wallet and no API key: it reads preprod through
 [Koios](https://koios.rest)'s public tier. Koios answers without CORS headers, so the page goes
 through a small `/koios` proxy (the Vite server locally, a Cloudflare Pages Function in
-production). For a higher rate limit, put a free Koios token in `KOIOS_API_KEY` (see
-[`frontend/.env.example`](frontend/.env.example)); it stays in the proxy, never in the page.
+production).
+
+**Your own keys.** Copy [`.env.example`](.env.example) to `.env.local` (gitignored) and fill in
+what you need: a Koios token (`KOIOS_API_KEY`, used by the CLI and the frontend's proxy, never
+sent to the page), a Blockfrost or Demeter key for the CLI, and the CLI's test wallets. All of
+them are optional to look at the demo.
 
 On Windows, where Yaci DevKit does not run, `sh scripts/docker-test.sh` runs the whole
 `just test` in a Linux container (needs Docker).

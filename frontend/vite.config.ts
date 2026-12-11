@@ -9,8 +9,13 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 // Koios answers without CORS headers, so the page reaches it through /koios on
 // this server. The proxy adds KOIOS_API_KEY when set (it never reaches the page).
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
-  const network = env.VITE_CARDANO_NETWORK || "preprod";
+  // This folder's .env files first, then the project's (../.env.local holds
+  // the keys of ../.env.example; ../.env has CARDANO_NETWORK).
+  const env: Record<string, string> = { ...loadEnv(mode, "..", "") };
+  for (const [key, value] of Object.entries(loadEnv(mode, process.cwd(), ""))) {
+    if (value) env[key] = value; // a blank key here does not hide the project's
+  }
+  const network = env.VITE_CARDANO_NETWORK || env.CARDANO_NETWORK || "preprod";
   const host = network === "mainnet" ? "api.koios.rest" : `${network}.koios.rest`;
   const token = (env.KOIOS_API_KEY ?? "").trim();
   const koios: ProxyOptions = {
@@ -35,7 +40,10 @@ export default defineConfig(({ mode }) => {
         globals: { Buffer: false, process: false, global: false },
       }),
     ],
-    define: { global: "globalThis" },
+    define: {
+      global: "globalThis",
+      "import.meta.env.VITE_CARDANO_NETWORK": JSON.stringify(network),
+    },
     optimizeDeps: {
       include: ["consorcio-transparente-off-chain"],
       esbuildOptions: { target: "es2022" },
