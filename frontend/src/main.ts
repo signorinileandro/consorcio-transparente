@@ -256,7 +256,8 @@ function proposalCard(d: Data, p: Proposal): string {
       `<button class="btn btn--primary" data-action="execute" data-id="${id}" ${busy ? "disabled" : ""}>${t("proposal.execute")}</button>`,
     );
   }
-  if (isAdmin) {
+  // Only a rejected proposal, once its vote closed: the admin has no veto.
+  if (isAdmin && !open && !v.approved) {
     actions.push(
       `<button class="btn btn--ghost" data-action="cancel" data-id="${id}" ${busy ? "disabled" : ""}>${t("proposal.cancel")}</button>`,
     );

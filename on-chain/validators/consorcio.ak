@@ -16,7 +16,7 @@ use aiken/collection/list
 use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash, blake2b_224}
 use aiken/interval.{Finite}
-use cardano/address.{Address, Script}
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, lovelace_of, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Spend, Transaction, find_input,
@@ -55,7 +55,8 @@ validator consorcio(
         expect Finite(upper) = self.validity_range.upper_bound.bound_type
         expect [out] = outputs_holding(self.outputs, policy_id, name)
         expect InlineDatum(raw) = out.datum
-        expect Proposal { amount, deadline, votes, .. }: ConsorcioDatum = raw
+        expect Proposal { recipient, amount, deadline, votes, .. }: ConsorcioDatum =
+          raw
         let proposer_ok =
           signed_by(self, params.admin) || list.any(
             params.owners,
@@ -65,6 +66,7 @@ validator consorcio(
           name == blake2b_224(cbor.serialise(seed_ref)),
           proposer_ok,
           out.address.payment_credential == Script(policy_id),
+          pays_a_wallet(recipient),
           amount > 0,
           votes == [],
           deadline >= upper + params.voting_ms,
@@ -196,23 +198,30 @@ validator consorcio(
 
           Execute -> {
             expect Finite(lower) = self.validity_range.lower_bound.bound_type
-            let (yes, no) = settings.tally(params.owners, votes)
-            let total = settings.total_weight(params.owners)
             and {
               !params.paused,
               lower > deadline,
-              yes * 10000 >= params.quorum_bps * total,
-              yes > no,
+              settings.approved(params, votes),
+              // A wallet, never a script: no script's continuing output (this
+              // treasury's included) can count as the payment.
+              pays_a_wallet(recipient),
               paid_to(self.outputs, recipient) >= amount,
               burns_only(self, own_hash, name),
             }
           }
 
-          Cancel ->
+          // The admin clears a proposal the owners did not approve, once its
+          // vote has closed. An approved proposal can only be paid: the admin
+          // has no veto.
+          Cancel -> {
+            expect Finite(lower) = self.validity_range.lower_bound.bound_type
             and {
               signed_by(self, params.admin),
+              lower > deadline,
+              !settings.approved(params, votes),
               burns_only(self, own_hash, name),
             }
+          }
 
           _ -> False
         }
@@ -261,6 +270,14 @@ fn is_proposal(input: Input, own_hash: PolicyId) -> Bool {
       n != treasury_token_name && q == 1
     },
   )
+}
+
+/// The address is a wallet: its payment credential is a key, not a script.
+fn pays_a_wallet(address: Address) -> Bool {
+  when address.payment_credential is {
+    VerificationKey(_) -> True
+    Script(_) -> False
+  }
 }
 
 /// Lovelace paid to `recipient` across all outputs.
@@ -418,6 +435,15 @@ fn proposal(votes: List<Vote>) -> ConsorcioDatum {
     document_hash: #"abcd",
     deadline,
     votes,
+  }
+}
+
+/// `proposal(votes)` paying `to` instead.
+fn proposal_to(to: Address, votes: List<Vote>) -> ConsorcioDatum {
+  when proposal(votes) is {
+    Proposal { amount, title, document_hash, deadline, votes, .. } ->
+      Proposal { recipient: to, amount, title, document_hash, deadline, votes }
+    other -> other
   }
 }
 
@@ -596,6 +622,15 @@ test create_proposal_fails_with_short_vote() fail {
   run_mint(
     CreateProposal { seed_ref: oref(7) },
     create_proposal_tx(owner1, short, proposal_name()),
+  )
+}
+
+test create_proposal_fails_paying_a_script() fail {
+  // A script recipient (here the treasury itself) would let a continuing
+  // output count as the payment.
+  run_mint(
+    CreateProposal { seed_ref: oref(7) },
+    create_proposal_tx(owner1, proposal_to(script_address(), []), proposal_name()),
   )
 }
 
@@ -1056,6 +1091,23 @@ test execute_fails_if_recipient_is_underpaid() fail {
   )
 }
 
+test execute_fails_paying_a_script() fail {
+  // An approved proposal paying the treasury's own address: the treasury's
+  // continuing output (600) would count as the payment while the 300 ADA go
+  // to someone else.
+  let to_treasury = proposal_to(script_address(), approved_votes)
+  let tx =
+    Transaction {
+      ..execute_tx(approved_votes, 200 * ada, 300 * ada, -1, Execute),
+      inputs: [treasury_in(900 * ada, fresh_treasury()), proposal_in(to_treasury)],
+      outputs: [
+        treasury_out(600 * ada, fresh_treasury()),
+        pay(address.from_verification_key(stranger), 300 * ada),
+      ],
+    }
+  run_spend(to_treasury, Execute, oref(2), tx)
+}
+
 test execute_fails_without_burning_the_token() fail {
   run_spend(
     proposal(approved_votes),
@@ -1119,21 +1171,65 @@ test pay_fails_without_any_proposal() fail {
 
 // ------------------------------- spend: cancel --------------------------------
 
-fn cancel_tx(signer: ByteArray) -> Transaction {
+const rejected_votes: List<Vote> =
+  [Vote { voter: owner1, approve: False }, Vote { voter: owner3, approve: True }]
+
+fn cancel_tx(signer: ByteArray, votes: List<Vote>) -> Transaction {
   Transaction {
     ..base_tx(False),
-    inputs: [proposal_in(proposal([]))],
+    inputs: [proposal_in(proposal(votes))],
     mint: assets.from_asset(own_hash, proposal_name(), -1),
     extra_signatories: [signer],
+    validity_range: interval.after(deadline + 1),
   }
 }
 
-test cancel_by_admin() {
-  run_spend(proposal([]), Cancel, oref(2), cancel_tx(admin))
+test cancel_rejected_proposal_by_admin() {
+  // 50 % no against 20 % yes, vote closed: the admin clears it.
+  run_spend(
+    proposal(rejected_votes),
+    Cancel,
+    oref(2),
+    cancel_tx(admin, rejected_votes),
+  )
+}
+
+test cancel_proposal_nobody_voted() {
+  run_spend(proposal([]), Cancel, oref(2), cancel_tx(admin, []))
 }
 
 test cancel_fails_for_owner() fail {
-  run_spend(proposal([]), Cancel, oref(2), cancel_tx(owner1))
+  run_spend(
+    proposal(rejected_votes),
+    Cancel,
+    oref(2),
+    cancel_tx(owner1, rejected_votes),
+  )
+}
+
+test cancel_fails_for_an_approved_proposal() fail {
+  // The owners approved it: the admin cannot veto it.
+  run_spend(
+    proposal(approved_votes),
+    Cancel,
+    oref(2),
+    cancel_tx(admin, approved_votes),
+  )
+}
+
+test cancel_fails_while_the_vote_is_open() fail {
+  // Nobody voted yet, but the vote is still open: it is the owners' call.
+  let tx =
+    Transaction {
+      ..cancel_tx(admin, []),
+      validity_range: interval.between(now, now + 600_000),
+    }
+  run_spend(proposal([]), Cancel, oref(2), tx)
+}
+
+test cancel_fails_without_a_lower_bound() fail {
+  let tx = Transaction { ..cancel_tx(admin, []), validity_range: interval.everything }
+  run_spend(proposal([]), Cancel, oref(2), tx)
 }
 
 // ------------------------------- settings logic -------------------------------

@@ -9,7 +9,7 @@ weighted vote. Every movement is public.
 
 | Actor | Identified by | Can |
 |---|---|---|
-| **Administrator** | `admin` key hash in Settings | Pay expenses up to `admin_limit` per period. Propose and cancel expenses. Propose Settings changes (they apply only after the Settings delay). |
+| **Administrator** | `admin` key hash in Settings | Pay expenses up to `admin_limit` per period. Propose expenses, and withdraw a proposal the owners rejected once its vote closed (no veto over an approved one). Propose Settings changes (they apply only after the Settings delay). |
 | **Owner** (*propietario*) | an entry of `owners` in Settings, with a `weight` (the unit's share, *porcentual*) | Propose expenses. Vote yes or no on an open proposal, once each. |
 | **Anyone** | — | Deposit into the treasury (pay *expensas*). Execute an approved proposal once its vote has closed. Read everything. |
 
@@ -20,7 +20,7 @@ weighted vote. Every movement is public.
 - **Proposal token**: same policy, name = `blake2b_224(cbor(seed_ref))`, where `seed_ref` is an
   output reference the minting transaction spends (given in the redeemer). A UTxO can be spent only
   once, so the name is unique. One per proposal, burned when the proposal
-  is executed or cancelled.
+  is executed or withdrawn.
 - **Funds**: lovelace (ADA). In the MVP the budget and amounts are lovelace. On mainnet the
   intended unit is a USD stablecoin (future work).
 
@@ -67,7 +67,7 @@ ConsorcioDatum =
 | Redeemer | Rules |
 |---|---|
 | `CreateTreasury` | `seed` is spent. Exactly one token of this policy is minted: `"treasury"` × 1. It goes to an output at this script whose datum is `Treasury { period_end: 0, spent: 0 }`. |
-| `CreateProposal { seed_ref }` | Signed by the admin or by an owner. `seed_ref` is spent. Exactly one token of this policy is minted, named `blake2b_224(cbor(seed_ref))`, ×1. It goes to an output at this script with a `Proposal` datum such that: `amount > 0`, `votes == []`, the validity range's upper bound is finite and `deadline >= upper + voting_ms`. |
+| `CreateProposal { seed_ref }` | Signed by the admin or by an owner. `seed_ref` is spent. Exactly one token of this policy is minted, named `blake2b_224(cbor(seed_ref))`, ×1. It goes to an output at this script with a `Proposal` datum such that: `recipient` is a wallet (its payment credential is a key, not a script), `amount > 0`, `votes == []`, the validity range's upper bound is finite and `deadline >= upper + voting_ms`. |
 | `BurnProposal` | Exactly one token of this policy is burned, ×−1, and it is not `"treasury"`. (The spend handler decides *when* a proposal may be closed.) |
 
 ### Spend redeemer
@@ -89,8 +89,8 @@ part of the protocol and cannot be spent through it.
 | Redeemer | Rules |
 |---|---|
 | `CastVote { voter, approve }` | `voter` signs the transaction, is an owner in Settings and has not voted yet. The validity range's upper bound is finite and `≤ deadline`. Exactly one continuing output at the same address with the same value and the same datum, except `votes` = the old votes with `Vote { voter, approve }` added. |
-| `Execute` | Not `paused`. The lower bound of the validity range is finite and `> deadline` (the vote is closed). `yes` = sum of the weights of owners in Settings who voted yes, `no` likewise; `yes × 10000 ≥ quorum_bps × total weight` and `yes > no`. Some output pays `recipient` at least `amount` lovelace. Exactly one proposal token is burned in the transaction (this one). |
-| `Cancel` | Signed by `admin`. This proposal's token is burned. |
+| `Execute` | Not `paused`. The lower bound of the validity range is finite and `> deadline` (the vote is closed). `yes` = sum of the weights of owners in Settings who voted yes, `no` likewise; `yes × 10000 ≥ quorum_bps × total weight` and `yes > no` (*approved*). `recipient` is a wallet (key payment credential) and the outputs to `recipient` add up to at least `amount` lovelace. Because the recipient can never be a script, no script's continuing output (this treasury's or another building's) can be counted as the payment. Exactly one proposal token is burned in the transaction (this one). |
+| `Cancel` | Signed by `admin`. The lower bound of the validity range is finite and `> deadline` (the vote is closed), and the proposal is **not** approved by the same rule as `Execute`. This proposal's token is burned. The admin can clear a rejected proposal, never block an approved one. |
 
 ## Transactions
 
@@ -117,6 +117,11 @@ part of the protocol and cannot be spent through it.
   `AdminSpend`.
 - I7. While `paused`, nothing leaves the treasury; deposits and votes still work.
 - I8. Rule changes are public and delayed by the Settings apply delay.
+- I9. The admin has no veto: a proposal can be withdrawn only after its vote closed without
+  approval. (The emergency pause still stops payments, as it stops everything; it is a public,
+  delayed rule change.)
+- I10. A proposal pays a wallet, never a script, so the payment cannot be faked with a script's
+  continuing output.
 
 ## Known limitations (MVP)
 
@@ -125,6 +130,8 @@ part of the protocol and cannot be spent through it.
 - Weights are read at execution time: a Settings change applied during a vote changes the count.
   The Settings delay should be longer than `voting_ms`.
 - Amounts are in lovelace; stablecoin budgeting is future work.
+- Proposals pay wallets only. Paying a provider's script (a multisig, say) would need a payment
+  output tagged with the proposal's token name; future work.
 - A proposal locks a deposit (2 ADA + 0.2 ADA per owner) so every owner can vote without the
   output falling under its minimum ADA (`CastVote` keeps the value fixed). Whoever executes or
-  cancels the proposal receives that deposit back as change.
+  withdraws the proposal receives that deposit back as change.

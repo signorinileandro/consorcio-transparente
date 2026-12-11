@@ -28,10 +28,10 @@ const USAGE = `Usage: npx tsx src/cli.ts [--as <wallet>] <command>
   status                               rules, treasury, admin budget and proposals
   deposit <ada>                        pay expensas into the treasury
   spend <address> <ada> <concept> [invoice-hash]   admin pays a small expense
-  propose <address> <ada> <title> [voting-minutes] propose a large expense
+  propose <address> <ada> <title> [voting-minutes] propose a large expense (to a wallet address)
   vote <proposal-id> <yes|no>          vote as an owner
   execute <proposal-id>                pay an approved proposal after its vote
-  cancel <proposal-id>                 admin withdraws a proposal
+  cancel <proposal-id>                 admin withdraws a rejected proposal once its vote closed
   pause | unpause                      emergency brake (waits the Settings delay)`;
 
 const ada = (s: string) => BigInt(Math.round(Number(s) * 1_000_000));

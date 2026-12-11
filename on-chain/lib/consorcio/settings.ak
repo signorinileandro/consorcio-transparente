@@ -53,3 +53,10 @@ pub fn tally(owners: List<Owner>, votes: List<Vote>) -> (Int, Int) {
     },
   )
 }
+
+/// The vote approved the proposal: the yes weight reaches the quorum and
+/// outweighs the no weight, by the owners' current weights.
+pub fn approved(params: ConsorcioParams, votes: List<Vote>) -> Bool {
+  let (yes, no) = tally(params.owners, votes)
+  yes * 10000 >= params.quorum_bps * total_weight(params.owners) && yes > no
+}

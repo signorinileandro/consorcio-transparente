@@ -117,7 +117,7 @@ export function consorcioScripts(
  * Lovelace locked with a proposal. Every vote grows its datum (and so its
  * minimum ADA), while the validator keeps the proposal's value fixed during the
  * vote, so the deposit covers a vote from every owner from the start. It is
- * released when the proposal is executed or cancelled.
+ * released when the proposal is executed or withdrawn.
  */
 export const proposalDeposit = (owners: number): bigint => 2_000_000n + 200_000n * BigInt(owners);
 
@@ -237,6 +237,15 @@ export async function createTreasury(input: {
   );
   return { built, deployment };
 }
+
+const hasPaymentKey = (address: string): boolean => {
+  try {
+    paymentKeyHash(address);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** A building, with a wallet to act on it. Every method returns an UNSIGNED tx. */
 export class Consorcio extends ConsorcioReader {
@@ -360,6 +369,9 @@ export class Consorcio extends ConsorcioReader {
     if (signer !== rules.admin && !rules.owners.some((o) => o.pkh === signer)) {
       throw new Error("Only the admin or an owner can propose an expense");
     }
+    if (!hasPaymentKey(p.recipient)) {
+      throw new Error("The recipient must be a wallet address, not a script");
+    }
     const { utxos } = await this.builder.readPayer(this.wallet);
     const seed = utxos[0];
     if (!seed) throw new Error("No UTxOs found in wallet");
@@ -478,9 +490,16 @@ export class Consorcio extends ConsorcioReader {
     );
   }
 
-  /** The admin withdraws a proposal. */
+  /**
+   * The admin withdraws a proposal the owners did not approve, once its vote
+   * has closed. An approved proposal cannot be withdrawn, only paid.
+   */
   async cancel(proposal: Proposal): Promise<BuiltTx> {
-    const { current: rules } = await this.rules();
+    const [{ current: rules }, now] = await Promise.all([this.rules(), chainTime(this.provider)]);
+    if (now <= proposal.state.deadline) throw new Error("The vote has not closed yet");
+    if (tally(proposal.state, rules).approved) {
+      throw new Error("The owners approved this proposal: it can only be paid");
+    }
     return this.builder.build(
       [
         spend.plutus({
@@ -495,6 +514,7 @@ export class Consorcio extends ConsorcioReader {
         }),
         referenceInput({ utxo: await this.settingsUtxo() }),
         guard.pubKey({ keyHash: rules.admin }),
+        validity({ from: proposal.state.deadline + 1 }),
       ],
       { payer: this.wallet },
     );
