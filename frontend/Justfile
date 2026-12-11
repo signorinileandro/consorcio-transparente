@@ -27,5 +27,11 @@ dev: _install
 preview: build
     npx vite preview --port 4173
 
+# Publish dist/ and the /koios proxy (functions/) to Cloudflare Pages. Needs a
+# Cloudflare login (`npx wrangler login`); the project is created once with
+# `npx wrangler pages project create <name> --production-branch main`.
+deploy project="consorcio-transparente": build
+    npx --yes wrangler@4 pages deploy dist --project-name {{project}} --branch main
+
 clean:
     @rm -rf node_modules dist
