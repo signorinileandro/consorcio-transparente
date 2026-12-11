@@ -3,6 +3,7 @@ import {
   deserializeAddress,
   type IFetcher,
   type ISubmitter,
+  KoiosProvider,
   networkConfig,
   type NetworkInput,
   resolveScriptHash,
@@ -54,11 +55,15 @@ export const PROPOSE_TTL_MS = 180_000;
  * with Blockfrost-compatible APIs (Blockfrost, Demeter, Yaci) and with Koios.
  */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
-  try {
-    const block = await fetcher.get("blocks/latest");
-    if (block?.time !== undefined) return Number(block.time) * 1000;
-  } catch {
-    // Not a Blockfrost-compatible API: try Koios.
+  // Koios has no blocks/latest: ask it for its tip directly (a 404 first would
+  // show up as an error in a browser's console).
+  if (!(fetcher instanceof KoiosProvider)) {
+    try {
+      const block = await fetcher.get("blocks/latest");
+      if (block?.time !== undefined) return Number(block.time) * 1000;
+    } catch {
+      // Not a Blockfrost-compatible API: try Koios.
+    }
   }
   const tip = await fetcher.get("tip");
   const latest = Array.isArray(tip) ? tip[0] : tip;
