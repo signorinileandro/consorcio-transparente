@@ -12,6 +12,7 @@ import {
 } from "@meshsdk/core";
 
 import type { ConsorcioDeployment } from "./consorcio.js";
+import { koiosProvider } from "./provider.js";
 import { chainTime } from "./settings.js";
 
 // Node-only helpers: configuration from the environment, the deployment file,
@@ -103,13 +104,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       : new YaciProvider(config.url);
   }
   if (config.kind === "blockfrost") return new BlockfrostProvider(config.projectId);
-  if (config.kind === "koios") {
-    // The network form sends no auth header without a token (the URL form
-    // would send "Bearer undefined", which Koios rejects).
-    return config.token
-      ? new KoiosProvider(config.network as "preprod", config.token)
-      : new (KoiosProvider as unknown as new (n: string) => KoiosProvider)(config.network);
-  }
+  if (config.kind === "koios") return koiosProvider(config.network, config.token);
   return new BlockfrostProvider(config.url);
 }
 

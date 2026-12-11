@@ -261,6 +261,16 @@ export class Consorcio extends ConsorcioReader {
     return utxo;
   }
 
+  /** The connected wallet: its address, payment key hash and balance. */
+  async whoAmI(): Promise<{ address: string; pkh: string; lovelace: bigint }> {
+    const { changeAddress, utxos } = await this.builder.readPayer(this.wallet);
+    return {
+      address: changeAddress,
+      pkh: paymentKeyHash(changeAddress),
+      lovelace: utxos.reduce((acc, u) => acc + BigInt(u.value.lovelace ?? 0n), 0n),
+    };
+  }
+
   private async signerKeyHash(): Promise<string> {
     const { changeAddress } = await this.builder.readPayer(this.wallet);
     return paymentKeyHash(changeAddress);
@@ -492,3 +502,4 @@ export class Consorcio extends ConsorcioReader {
 }
 
 export type { Rules };
+export type { BuiltTx, Cip30WalletApi, TxWallet, UTxO } from "@meshsdk/core";

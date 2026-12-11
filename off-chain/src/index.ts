@@ -8,3 +8,5 @@
 export * from "./codec.js";
 export * from "./consorcio.js";
 export * from "./settings.js";
+export * from "./provider.js";
+export * from "./history.js";

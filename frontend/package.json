@@ -1,0 +1,26 @@
+{
+  "name": "consorcio-transparente-frontend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Public page and wallet actions for a Consorcio Transparente building",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "buffer": "^6.0.3",
+    "consorcio-transparente-off-chain": "file:../off-chain",
+    "process": "^0.11.10"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vite": "^6.0.0",
+    "vite-plugin-node-polyfills": "^0.23.0"
+  }
+}

@@ -1,0 +1,31 @@
+# Frontend component (Vite + TypeScript) — Consorcio Transparente
+# Part of consorcio-transparente
+#
+# The public page of a building (balance, the admin's budget, proposals and
+# votes, every movement) and the actions of a CIP-30 wallet (deposit, propose,
+# vote, pay). It reads the chain through Koios and the deployment from
+# ../deployments/<network>.json; all protocol logic comes from the off-chain
+# library, linked as a local package (build it first: `just build-off-chain`).
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Type-check and bundle into dist/.
+build: _install
+    @npm run --silent build
+
+# The frontend has no tests of its own: its logic lives in the off-chain
+# library, which is tested there. Type-checking keeps the two in step.
+test: _install
+    @npm run --silent typecheck
+
+# Serve the page at http://localhost:5173 (with the /koios proxy).
+dev: _install
+    npx vite --port 5173
+
+# Serve the built page (dist/) at http://localhost:4173 (with the /koios proxy).
+preview: build
+    npx vite preview --port 4173
+
+clean:
+    @rm -rf node_modules dist

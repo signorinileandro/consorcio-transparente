@@ -131,7 +131,7 @@ export function documentHash(bytes: Uint8Array): string {
 
 // ---------------------------------- decoding ----------------------------------
 
-type J = {
+export type J = {
   constructor?: number | bigint;
   fields?: J[];
   int?: number | bigint;
@@ -182,7 +182,11 @@ export type Decoded =
 
 /** Decode a protocol UTxO's inline datum. `networkId` renders the recipient. */
 export function decodeDatum(cbor: string, networkId: number): Decoded {
-  const json = deserializeDatum<J>(cbor);
+  return decodeDatumJson(deserializeDatum<J>(cbor), networkId);
+}
+
+/** `decodeDatum` for a datum already in detailed-schema JSON (as Koios gives it). */
+export function decodeDatumJson(json: J, networkId: number): Decoded {
   const f = json.fields ?? [];
   if (constr(json) === 0) {
     return { kind: "treasury", treasury: { periodEnd: Number(int(f[0])), spent: int(f[1]) } };
