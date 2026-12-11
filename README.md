@@ -57,11 +57,11 @@ flowchart LR
     provider["Provider<br/>(plumber, painter…)"]
 
     anyone -- "Deposit" --> treasury
-    admin -- "AdminSpend (≤ budget)" --> provider
     owners -- "CreateProposal / Vote" --> proposal
     admin -- "CreateProposal / Cancel" --> proposal
-    proposal -- "Execute after the vote<br/>(quorum + majority)" --> provider
-    treasury -.-> provider
+    treasury -- "AdminSpend: signed by the admin,<br/>within the period's budget" --> provider
+    treasury -- "PayProposal + Execute: after the vote,<br/>with quorum and majority" --> provider
+    proposal -. "approved, token burned" .-> provider
     settings -. "reference input" .-> treasury
     settings -. "reference input" .-> proposal
 ```
@@ -81,7 +81,7 @@ its own script address.
   recipient and the token is burned, so it can never pay twice.
 - **Rules.** Administrator, owners and their weights, budget limit and period, minimum vote
   length, quorum and the pause flag live in a ContractsLibrary **Settings** UTxO, read as a
-  reference input by every transaction.
+  reference input by every transaction that moves the treasury or a proposal.
 
 The full specification (actors, datums, redeemers, transactions, invariants) is in
 [`spec/consorcio.md`](spec/consorcio.md).
@@ -116,9 +116,9 @@ voting yes; rule changes wait 15 minutes.
 | Deployment parameters (seeds, Settings authority, apply delay) | [`deployments/preprod.json`](deployments/preprod.json) |
 | Building definition used to create it | [`deployments/preprod-building.json`](deployments/preprod-building.json) |
 
-Every flow has run on preprod with real transactions: deposits, small expenses within the budget
-and one refused for going over it, proposals voted yes and no, approved proposals paid, a
-rejected proposal withdrawn, and the same actions from the web page through a CIP-30 wallet.
+Every flow has run on preprod with real transactions: deposits, the administrator's small
+expenses within the budget, proposals voted yes and no, approved proposals paid, rejected and
+withdrawn proposals, and the same actions from the web page through a CIP-30 wallet.
 
 ## Security
 
@@ -143,8 +143,9 @@ nothing leaves while paused; rule changes are public and delayed.
 Off-chain, 19 unit tests cover the datum encoding, the budget and vote arithmetic and the reading
 of the building's history, and an end-to-end test
 ([`consorcio.integration.test.ts`](off-chain/src/consorcio.integration.test.ts)) runs a whole
-building on a local Yaci devnet: create it, deposit, small expenses inside and over the budget, a
-proposal, three votes, its payment and the pause.
+building on a local Yaci devnet: create it, deposit, a small expense within the budget (and one
+over it refused), a proposal, three votes, no payment before the vote closes, the payment after
+it, and the pause.
 
 **Known limitations (MVP):**
 
@@ -153,8 +154,8 @@ proposal, three votes, its payment and the pause.
 - Vote weights are read when a proposal is executed, so a rule change applied during a vote
   changes the count. The apply delay should be longer than the vote.
 - Amounts are in ADA. Budgeting in a dollar stablecoin is future work.
-- A proposal locks a small deposit (2 ADA + 0.2 ADA per owner) so that every owner can vote; it
-  is returned when the proposal is executed or withdrawn.
+- A proposal locks a small deposit (2 ADA + 0.2 ADA per owner) so that every owner can vote. It
+  is released when the proposal is executed or withdrawn, to whoever submits that transaction.
 - Neither this code nor the pre-release ContractsLibrary has been audited.
 
 ## Run it
@@ -177,29 +178,41 @@ production). For a higher rate limit, put a free Koios token in `KOIOS_API_KEY` 
 [`frontend/.env.example`](frontend/.env.example)); it stays in the proxy, never in the page.
 
 On Windows, where Yaci DevKit does not run, `sh scripts/docker-test.sh` runs the whole
-`just test` in a Linux container.
+`just test` in a Linux container (needs Docker).
 
 ### Operate a building from the command line
 
-The CLI builds and signs every transaction with local test wallets. Copy
-[`off-chain/.env.example`](off-chain/.env.example) to `off-chain/.env.local`, create wallets and
-fund them from the [preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet):
+The CLI builds and signs every transaction with local test wallets, kept in
+`off-chain/.env.local` (gitignored). After `just build`:
 
 ```bash
 cd off-chain
-npx tsx src/cli.ts wallet-new vecino1          # saved to .env.local (never committed)
-npx tsx src/cli.ts init ../deployments/preprod-building.json   # you become the administrator
-npx tsx src/cli.ts status                      # rules, treasury, budget, proposals
-npx tsx src/cli.ts deposit 100
-npx tsx src/cli.ts spend <address> 35 "Reparación canilla"
-npx tsx src/cli.ts propose <address> 300 "Pintura del hall" [voting-minutes]
-npx tsx src/cli.ts --as vecino1 vote <proposal-id> yes
-npx tsx src/cli.ts execute <proposal-id>       # after the vote closes
-npx tsx src/cli.ts pause                       # waits the Settings apply delay
+cp .env.example .env.local
+npx tsx src/cli.ts wallet-new admin            # one wallet per person, saved to .env.local
+npx tsx src/cli.ts wallet-new vecino1          # ...and vecino2, vecino3
+npx tsx src/cli.ts --as admin address          # the address to fund
 ```
 
-`npx tsx src/cli.ts help` lists every command. `init` writes the new building to
-`deployments/<network>.json`, which the frontend reads.
+Fund the wallets from the [preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet)
+(with the demo's settings, creating the building takes about 70 tADA from the administrator;
+owners need what they will deposit plus a few tADA for fees). Then describe your building in a
+JSON file like [`deployments/preprod-building.json`](deployments/preprod-building.json), with your
+owners' addresses and shares, and create it:
+
+```bash
+npx tsx src/cli.ts --as admin init my-building.json   # the wallet that runs init is the admin
+npx tsx src/cli.ts --as admin status                  # rules, treasury, budget, proposals
+npx tsx src/cli.ts --as vecino1 deposit 100
+npx tsx src/cli.ts --as admin spend <address> 35 "Reparacion canilla"
+npx tsx src/cli.ts --as admin propose <address> 300 "Pintura del hall" [voting-minutes]
+npx tsx src/cli.ts --as vecino1 vote <proposal-id> yes
+npx tsx src/cli.ts --as vecino1 execute <proposal-id>  # anyone, after the vote closes
+npx tsx src/cli.ts --as admin pause                   # waits the Settings apply delay
+```
+
+`npx tsx src/cli.ts help` lists every command. `init` saves the new building to
+`deployments/<network>.json`, replacing the demo building there, and the frontend then shows
+yours.
 
 ## Repository layout
 
@@ -213,7 +226,8 @@ spec/          protocol specification
 ```
 
 The project was scaffolded with [cardano-init](https://github.com/input-output-hk/cardano-init):
-the components only meet through the blueprint (`blueprint/plutus.json`) and the shared `.env`.
+the on-chain and off-chain components meet only through the blueprint (`blueprint/plutus.json`)
+and the shared `.env`; the frontend uses the off-chain library as a package.
 
 ## Who pays for it
 
